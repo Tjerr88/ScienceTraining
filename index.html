@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Body by Science — HIT Timer & Log</title>
+<style>
+  :root{
+    --bg:#f7f8fb;--card:#ffffff;--ink:#0b1220;--muted:#5c6b80;--acc:#2b63ff;--good:#12a150;--warn:#b36b00;--bad:#c92a2a;--border:#e6ecf3
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,Roboto,Arial}
+  .app{max-width:1100px;margin:0 auto;padding:20px 14px 96px}
+  h1{margin:0 0 8px;font-size:28px}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .row{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .grow{flex:1 1 380px}
+  .controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  label{font-size:13px;color:var(--muted)}
+  select,input[type="number"],input[type="text"]{width:100%;background:#fff;border:1px solid var(--border);color:var(--ink);padding:12px 12px;border-radius:10px}
+  select:focus,input:focus{outline:2px solid rgba(43,99,255,.25)}
+  .btn{background:var(--acc);color:#fff;border:0;padding:14px 16px;border-radius:12px;font-weight:800;cursor:pointer}
+  .btn.ghost{background:#edf2ff;color:#1a2a4a}
+  .btn:disabled{opacity:.55;cursor:not-allowed}
+  .stack{display:grid;gap:8px}
+  .ex-list{display:grid;gap:8px;margin-top:8px}
+  .ex-item{display:grid;grid-template-columns:1.2fr .7fr .7fr .7fr auto;gap:10px;align-items:center;background:#fff;border:1px solid var(--border);padding:12px;border-radius:12px}
+  .ex-item .name{font-weight:700}
+  .tiny{font-size:12px;color:var(--muted)}
+  .timer{font-variant-numeric:tabular-nums;font-size:48px;font-weight:900;letter-spacing:.5px;text-align:center;margin:8px 0 2px}
+  .phase{font-size:13px;color:var(--muted);text-align:center;margin-bottom:8px}
+  .toggles{display:flex;gap:12px;flex-wrap:wrap}
+  .toggle{display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--border);padding:10px 12px;border-radius:10px}
+  .pill{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px}
+  .pill.ok{background:#eef9f1;color:#0d6a38;border:1px solid #cfeedd}
+  .pill.up{background:#eef4ff;color:#204a87;border:1px solid #d6e4ff}
+  .pill.down{background:#fff0f0;color:#a31818;border:1px solid #ffd6d6}
+  .log{max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:12px;background:#fff}
+  .log table{width:100%;border-collapse:collapse}
+  .log th,.log td{font-size:13px;padding:10px 12px;border-bottom:1px solid #eef2f7;text-align:left}
+  .log tr:last-child td{border-bottom:0}
+  .soft{color:var(--muted)}
+  .hint{font-size:12px;color:var(--muted)}
+  .footer{position:fixed;inset:auto 0 0 0;background:#ffffff;border-top:1px solid var(--border);padding:12px 14px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+  .toast{position:fixed;right:16px;bottom:88px;background:#ffffff;border:1px solid var(--border);padding:10px 12px;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.06);display:none}
+  .toast.show{display:block}
+
+  /* Mobile-first refinements */
+  @media (max-width: 720px){
+    .app{padding:16px 10px 110px}
+    .controls{grid-template-columns:1fr;gap:12px}
+    .ex-item{grid-template-columns:1fr;gap:8px}
+    .row{flex-direction:column}
+    .btn,.btn.ghost{width:100%}
+    .timer{font-size:56px}
+    .footer{flex-direction:column;gap:6px;align-items:flex-start}
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <h1>Body by Science — HIT Timer & Log</h1>
+    <p class="sub">Kies je protocol (Machine Big 5 / 3‑dagensplit / Barbell Big 5), stel apparaat‑instellingen in, en gebruik de timer met 45s/90s piep. Stop → automatische <em>static hold</em> (10s, indien aan) → optionele <em>rest‑pause</em> (10s).</p>
+
+    <div class="row">
+      <!-- Program & Session Config -->
+      <div class="card grow">
+        <h3 style="margin:4px 0 10px">Programma</h3>
+        <div class="controls" style="grid-template-columns:1.2fr .8fr .8fr .8fr;">
+          <div>
+            <label for="program">Protocol</label>
+            <select id="program">
+              <option value="machine">Machine Big 5 (standaard)</option>
+              <option value="split">3‑dagen (rotating split)</option>
+              <option value="barbell">Barbell Big 5</option>
+            </select>
+          </div>
+          <div id="weekWrap" style="display:none">
+            <label for="week">Split — week</label>
+            <select id="week">
+              <option value="1">Week 1 — Push</option>
+              <option value="2">Week 2 — Legs + Core</option>
+              <option value="3">Week 3 — Pull</option>
+            </select>
+          </div>
+          <div>
+            <label for="date">Datum</label>
+            <input id="date" type="date" />
+          </div>
+          <div>
+            <label for="trainee">Trainee (optioneel)</label>
+            <input id="trainee" type="text" placeholder="Naam of ID" />
+          </div>
+        </div>
+
+        <div class="ex-list" id="exerciseList"></div>
+        <p class="hint">Tip: klik op de oefeningsnaam om deze als <strong>actieve oefening</strong> te selecteren voor de timer.</p>
+      </div>
+
+      <!-- Timer Panel -->
+      <div class="card" style="flex:1 1 300px;min-width:300px">
+        <h3 style="margin:4px 0 6px">Timer</h3>
+        <div class="phase" id="phase">Klaar</div>
+        <div class="timer" id="timer">00:00</div>
+        <div class="stack">
+          <div class="toggles">
+            <label class="toggle"><input type="checkbox" id="staticHold" /> <span>Static hold 10s bij Stop</span></label>
+            <label class="toggle"><input type="checkbox" id="restPause" /> <span>Rest‑pause 10s na hold</span></label>
+            <label class="toggle"><input type="checkbox" id="soundOn" checked /> <span>Piepjes (45s / 90s)</span></label>
+          </div>
+          <div class="row" style="gap:8px">
+            <button class="btn" id="startBtn">Start</button>
+            <button class="btn ghost" id="stopBtn" disabled>Stop</button>
+            <button class="btn ghost" id="resetBtn" disabled>Reset</button>
+          </div>
+          <div class="stack">
+            <label>Actieve oefening</label>
+            <div id="activeEx" class="pill ok">geen</div>
+          </div>
+          <div class="stack">
+            <label>Advies (laatste run)</label>
+            <div id="advice" class="pill up">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Log Panel -->
+      <div class="card grow">
+        <h3 style="margin:4px 0 10px">Sessielog</h3>
+        <div class="log">
+          <table id="logTable">
+            <thead>
+              <tr>
+                <th>Datum</th>
+                <th>Oefening</th>
+                <th>Instellingen</th>
+                <th>TUT (s)</th>
+                <th>Advies</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>
+      <span class="soft">Doelzone:</span> 45–90 sec • <span class="pill ok">45s = 1 piep</span> • <span class="pill up">90s = 2 piepen</span>
+    </div>
+    <div class="soft">Progressieregel: &lt;45s → −5–10% • 45–90s → behouden • &gt;90s → +5–10%</div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+(function(){
+  const programEl = document.getElementById('program');
+  const weekWrap = document.getElementById('weekWrap');
+  const weekEl = document.getElementById('week');
+  const dateEl = document.getElementById('date');
+  const traineeEl = document.getElementById('trainee');
+  const exList = document.getElementById('exerciseList');
+  const phaseEl = document.getElementById('phase');
+  const timerEl = document.getElementById('timer');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const staticHoldEl = document.getElementById('staticHold');
+  const restPauseEl = document.getElementById('restPause');
+  const soundOnEl = document.getElementById('soundOn');
+  const activeExEl = document.getElementById('activeEx');
+  const adviceEl = document.getElementById('advice');
+  const logBody = document.querySelector('#logTable tbody');
+  const toast = document.getElementById('toast');
+
+  // Default date = today
+  dateEl.valueAsDate = new Date();
+
+  // Program definitions
+  const PROGRAMS = {
+    machine: [
+      'Chest Press','Seated Row','Shoulder Press','Lat Pulldown','Leg Press / Squat Machine'
+    ],
+    barbell: [
+      'Shoulder Press','Chin-up (assisted if needed)','Bench Press','Bent-over Row','Back Squat'
+    ],
+    split: {
+      1: ['Chest Press','Lateral Raise','Tricep Press-down'],
+      2: ['Leg Press','Calf Raise','Abdominal Machine'],
+      3: ['Lat Pulldown','Seated Row','Shrug','Biceps Curl']
+    }
+  };
+
+  let currentExercises = [];
+  let activeExercise = null; // exercise name
+
+  function loadExercises(){
+    const mode = programEl.value;
+    weekWrap.style.display = (mode === 'split') ? 'block' : 'none';
+    if(mode === 'split'){
+      currentExercises = PROGRAMS.split[weekEl.value].slice();
+    } else if(mode === 'machine'){
+      currentExercises = PROGRAMS.machine.slice();
+    } else {
+      currentExercises = PROGRAMS.barbell.slice();
+    }
+    renderExerciseList();
+  }
+
+  function lsKey(ex){
+    return `bbs.ex.${ex}`;
+  }
+
+  function readExSettings(ex){
+    try{ return JSON.parse(localStorage.getItem(lsKey(ex))) || {}; }catch(e){ return {}; }
+  }
+  function writeExSettings(ex, obj){
+    localStorage.setItem(lsKey(ex), JSON.stringify(obj));
+  }
+
+  function renderExerciseList(){
+    exList.innerHTML = '';
+    currentExercises.forEach(ex => {
+      const st = readExSettings(ex);
+      const div = document.createElement('div');
+      div.className = 'ex-item';
+      div.innerHTML = `
+        <div class="name" data-ex="${ex}">${ex}</div>
+        <div><label>Gewicht (kg)</label><input type="number" step="0.5" value="${st.weight ?? ''}" data-field="weight"></div>
+        <div><label>Zithoogte</label><input type="text" value="${st.seat ?? ''}" data-field="seat"></div>
+        <div><label>Rugleuning</label><input type="text" value="${st.back ?? ''}" data-field="back"></div>
+        <div><button class="btn ghost sel" data-ex="${ex}">Selecteer</button></div>`;
+      // events
+      div.querySelectorAll('input').forEach(inp => {
+        inp.addEventListener('change', () => {
+          const field = inp.dataset.field;
+          const cur = readExSettings(ex);
+          cur[field] = (inp.type === 'number') ? (inp.value === '' ? '' : Number(inp.value)) : inp.value;
+          writeExSettings(ex, cur);
+        });
+      });
+      div.querySelector('.name').addEventListener('click', () => setActive(ex));
+      div.querySelector('.sel').addEventListener('click', () => setActive(ex));
+      exList.appendChild(div);
+    });
+    if(!activeExercise && currentExercises.length){
+      setActive(currentExercises[0]);
+    }
+  }
+
+  function setActive(ex){
+    activeExercise = ex;
+    activeExEl.textContent = ex;
+    showToast(`Actieve oefening: <b>${ex}</b>`);
+  }
+
+  // --- Timer Logic ---
+  const STATE = { IDLE:'idle', RUN:'run', HOLD:'hold', REST:'rest' };
+  let state = STATE.IDLE;
+  let startTs = 0; // ms
+  let rafId = 0;
+  let mainSeconds = 0; // main phase seconds (for TUT)
+  let holdSeconds = 10;
+  let restSeconds = 10;
+  let beep45done=false, beep90done=false;
+
+  // WebAudio beep
+  let audioCtx = null;
+  function ensureAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+  function beep(times=1){
+    if(!soundOnEl.checked) return;
+    ensureAudio();
+    let when = audioCtx.currentTime;
+    for(let i=0;i<times;i++){
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.frequency.value = (times===2? 1200: 900);
+      o.type = 'sine';
+      o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0, when);
+      g.gain.linearRampToValueAtTime(0.3, when+0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, when+0.18);
+      o.start(when);
+      o.stop(when+0.2);
+      when += 0.25; // small gap between beeps
+    }
+  }
+
+  function fmt(sec){
+    const m = Math.floor(sec/60).toString().padStart(2,'0');
+    const s = Math.floor(sec%60).toString().padStart(2,'0');
+    return `${m}:${s}`;
+  }
+
+  function tick(){
+    if(state===STATE.RUN){
+      const now = performance.now();
+      mainSeconds = (now - startTs)/1000;
+      timerEl.textContent = fmt(mainSeconds);
+      if(!beep45done && mainSeconds>=45){ beep(1); beep45done=true; }
+      if(!beep90done && mainSeconds>=90){ beep(2); beep90done=true; }
+      rafId = requestAnimationFrame(tick);
+    } else if(state===STATE.HOLD){
+      timerEl.textContent = `Hold ${holdSeconds}s`;
+    } else if(state===STATE.REST){
+      timerEl.textContent = `Rest ${restSeconds}s`;
+    }
+  }
+
+  function start(){
+    if(!activeExercise){ showToast('Kies eerst een oefening.'); return; }
+    state = STATE.RUN;
+    startTs = performance.now();
+    mainSeconds = 0; holdSeconds=10; restSeconds=10; beep45done=false; beep90done=false;
+    phaseEl.textContent = 'Hoofdset (10/10 slow cadence)';
+    timerEl.textContent = '00:00';
+    startBtn.disabled = true; stopBtn.disabled = false; resetBtn.disabled = false; programEl.disabled = true; weekEl.disabled = true;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function stop(){
+    if(state!==STATE.RUN) return;
+    cancelAnimationFrame(rafId);
+    const tut = Math.round(mainSeconds);
+    // Determine advice on MAIN TUT only
+    let adviceTxt = '';
+    let pillClass = 'ok';
+    if(tut < 45){ adviceTxt = 'Volgende keer 5–10% lichter'; pillClass='down'; }
+    else if(tut > 90){ adviceTxt = 'Volgende keer 5–10% zwaarder'; pillClass='up'; }
+    else { adviceTxt = 'Goed — behouden'; pillClass='ok'; }
+    adviceEl.textContent = adviceTxt; adviceEl.className = `pill ${pillClass}`;
+
+    // Persist log row now (main set result)
+    persistLogRow(tut, adviceTxt);
+
+    // Move to HOLD/REST phases as configured
+    if(staticHoldEl.checked){
+      state = STATE.HOLD; phaseEl.textContent = 'Static hold — 10s';
+      tick();
+      const holdInt = setInterval(()=>{
+        holdSeconds--; if(holdSeconds<=0){ clearInterval(holdInt);
+          if(restPauseEl.checked){
+            state = STATE.REST; phaseEl.textContent = 'Rest‑pause — 10s';
+            restSeconds = 10; tick();
+            const rInt = setInterval(()=>{
+              restSeconds--; if(restSeconds<=0){ clearInterval(rInt); finishAfterExtras(); }
+            },1000);
+          } else { finishAfterExtras(); }
+        }
+      },1000);
+    } else if(restPauseEl.checked){
+      state = STATE.REST; phaseEl.textContent = 'Rest‑pause — 10s';
+      restSeconds = 10; tick();
+      const rInt = setInterval(()=>{
+        restSeconds--; if(restSeconds<=0){ clearInterval(rInt); finishAfterExtras(); }
+      },1000);
+    } else {
+      finishAfterExtras();
+    }
+  }
+
+  function finishAfterExtras(){
+    state = STATE.IDLE; phaseEl.textContent = 'Klaar';
+    showToast('Set opgeslagen. Voer eventueel 1 extra herhaling uit na de rest‑pause.');
+    startBtn.disabled = false; stopBtn.disabled = true; programEl.disabled = false; weekEl.disabled = false;
+  }
+
+  function reset(){
+    if(rafId) cancelAnimationFrame(rafId);
+    state = STATE.IDLE; mainSeconds=0; holdSeconds=10; restSeconds=10; beep45done=false; beep90done=false;
+    timerEl.textContent = '00:00'; phaseEl.textContent='Klaar'; adviceEl.textContent='—'; adviceEl.className='pill up';
+    startBtn.disabled = false; stopBtn.disabled = true; resetBtn.disabled = true; programEl.disabled = false; weekEl.disabled = false;
+  }
+
+  function showToast(html){
+    toast.innerHTML = html; toast.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(()=> toast.classList.remove('show'), 2600);
+  }
+
+  function persistLogRow(tutSeconds, advice){
+    const date = dateEl.value || new Date().toISOString().slice(0,10);
+    const ex = activeExercise || '-';
+    const st = readExSettings(ex);
+    const settingsStr = [
+      (st.weight? `${st.weight} kg`:'—'),
+      (st.seat? `Seat ${st.seat}`:'—'),
+      (st.back? `Back ${st.back}`:'—')
+    ].join(' · ');
+
+    // Append to table
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${date}</td><td>${ex}</td><td class="soft">${settingsStr}</td><td>${tutSeconds}</td><td>${advice}</td>`;
+    logBody.prepend(tr);
+
+    // Persist in localStorage as history per exercise
+    const hk = `bbs.hist.${ex}`;
+    const hist = JSON.parse(localStorage.getItem(hk) || '[]');
+    hist.push({date, tutSeconds, advice, settings: st});
+    localStorage.setItem(hk, JSON.stringify(hist).slice(0, 200000));
+  }
+
+  // Events
+  programEl.addEventListener('change', loadExercises);
+  weekEl.addEventListener('change', loadExercises);
+  startBtn.addEventListener('click', start);
+  stopBtn.addEventListener('click', stop);
+  resetBtn.addEventListener('click', reset);
+
+  // init
+  loadExercises();
+})();
+</script>
+</body>
+</html>
