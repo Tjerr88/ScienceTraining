@@ -262,6 +262,7 @@
   let state = STATE.IDLE;
   let startTs = 0; // ms
   let rafId = 0;
+  let extraIntervalId = 0;
   let mainSeconds = 0; // main phase seconds (for TUT)
   let holdSeconds = 10;
   let restSeconds = 10;
@@ -269,17 +270,23 @@
 
   // WebAudio beep
   let audioCtx = null;
-  function ensureAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
-  function beep(times=1){
+  async function ensureAudio(){
+    if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    if(audioCtx.state === 'suspended') {
+      try { await audioCtx.resume(); } catch(e) {}
+    }
+    return audioCtx;
+  }
+  async function beep(times=1){
     if(!soundOnEl.checked) return;
-    ensureAudio();
-    let when = audioCtx.currentTime;
+    const ctx = await ensureAudio();
+    let when = ctx.currentTime;
     for(let i=0;i<times;i++){
       const o = audioCtx.createOscillator();
       const g = audioCtx.createGain();
       o.frequency.value = (times===2? 1200: 900);
       o.type = 'sine';
-      o.connect(g); g.connect(audioCtx.destination);
+      o.connect(g); g.connect(ctx.destination);
       g.gain.setValueAtTime(0, when);
       g.gain.linearRampToValueAtTime(0.3, when+0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, when+0.18);
@@ -295,6 +302,22 @@
     return `${m}:${s}`;
   }
 
+
+  function clearExtraInterval(){
+    if(extraIntervalId){
+      clearInterval(extraIntervalId);
+      extraIntervalId = 0;
+    }
+  }
+
+  function updateExtraTimer(){
+    if(state===STATE.HOLD){
+      timerEl.textContent = `00:${String(Math.max(holdSeconds,0)).padStart(2,'0')}`;
+    } else if(state===STATE.REST){
+      timerEl.textContent = `00:${String(Math.max(restSeconds,0)).padStart(2,'0')}`;
+    }
+  }
+
   function tick(){
     if(state===STATE.RUN){
       const now = performance.now();
@@ -304,14 +327,16 @@
       if(!beep90done && mainSeconds>=90){ beep(2); beep90done=true; }
       rafId = requestAnimationFrame(tick);
     } else if(state===STATE.HOLD){
-      timerEl.textContent = `Hold ${holdSeconds}s`;
+      updateExtraTimer();
     } else if(state===STATE.REST){
-      timerEl.textContent = `Rest ${restSeconds}s`;
+      updateExtraTimer();
     }
   }
 
-  function start(){
+  async function start(){
     if(!activeExercise){ showToast('Kies eerst een oefening.'); return; }
+    await ensureAudio();
+    clearExtraInterval();
     state = STATE.RUN;
     startTs = performance.now();
     mainSeconds = 0; holdSeconds=10; restSeconds=10; beep45done=false; beep90done=false;
@@ -337,25 +362,43 @@
     persistLogRow(tut, adviceTxt);
 
     // Move to HOLD/REST phases as configured
+    clearExtraInterval();
     if(staticHoldEl.checked){
       state = STATE.HOLD; phaseEl.textContent = 'Static hold — 10s';
-      tick();
-      const holdInt = setInterval(()=>{
-        holdSeconds--; if(holdSeconds<=0){ clearInterval(holdInt);
+      updateExtraTimer();
+      extraIntervalId = setInterval(()=>{
+        holdSeconds--;
+        updateExtraTimer();
+        if(holdSeconds<=0){
+          clearExtraInterval();
           if(restPauseEl.checked){
             state = STATE.REST; phaseEl.textContent = 'Rest‑pause — 10s';
-            restSeconds = 10; tick();
-            const rInt = setInterval(()=>{
-              restSeconds--; if(restSeconds<=0){ clearInterval(rInt); finishAfterExtras(); }
+            restSeconds = 10;
+            updateExtraTimer();
+            extraIntervalId = setInterval(()=>{
+              restSeconds--;
+              updateExtraTimer();
+              if(restSeconds<=0){
+                clearExtraInterval();
+                finishAfterExtras();
+              }
             },1000);
-          } else { finishAfterExtras(); }
+          } else {
+            finishAfterExtras();
+          }
         }
       },1000);
     } else if(restPauseEl.checked){
       state = STATE.REST; phaseEl.textContent = 'Rest‑pause — 10s';
-      restSeconds = 10; tick();
-      const rInt = setInterval(()=>{
-        restSeconds--; if(restSeconds<=0){ clearInterval(rInt); finishAfterExtras(); }
+      restSeconds = 10;
+      updateExtraTimer();
+      extraIntervalId = setInterval(()=>{
+        restSeconds--;
+        updateExtraTimer();
+        if(restSeconds<=0){
+          clearExtraInterval();
+          finishAfterExtras();
+        }
       },1000);
     } else {
       finishAfterExtras();
@@ -363,6 +406,7 @@
   }
 
   function finishAfterExtras(){
+    clearExtraInterval();
     state = STATE.IDLE; phaseEl.textContent = 'Klaar';
     showToast('Set opgeslagen. Voer eventueel 1 extra herhaling uit na de rest‑pause.');
     startBtn.disabled = false; stopBtn.disabled = true; programEl.disabled = false; weekEl.disabled = false;
@@ -370,6 +414,7 @@
 
   function reset(){
     if(rafId) cancelAnimationFrame(rafId);
+    clearExtraInterval();
     state = STATE.IDLE; mainSeconds=0; holdSeconds=10; restSeconds=10; beep45done=false; beep90done=false;
     timerEl.textContent = '00:00'; phaseEl.textContent='Klaar'; adviceEl.textContent='—'; adviceEl.className='pill up';
     startBtn.disabled = false; stopBtn.disabled = true; resetBtn.disabled = true; programEl.disabled = false; weekEl.disabled = false;
